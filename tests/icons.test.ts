@@ -36,6 +36,9 @@ test("the gauge steps through its four glyphs by usage", () => {
 
 test("emoji and none sets are usable stand-ins", () => {
 	assert.equal(codepoint(iconsFor("emoji").thinking), 0x1f9e0);
+	assert.equal(codepoint(iconsFor("nerd").pool), 0x2726);
+	assert.equal(codepoint(iconsFor("emoji").pool), 0x2728);
+	assert.equal(iconsFor("none").pool, "");
 	assert.equal(iconsFor("none").git, "");
 	assert.equal(contextGauge(iconsFor("none"), 90), "");
 });

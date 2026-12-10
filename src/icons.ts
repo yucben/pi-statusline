@@ -15,6 +15,7 @@ export interface Icons {
 	git: string;
 	/** Context gauge, from empty to full. */
 	context: [string, string, string, string];
+	pool: string;
 	cache: string;
 	tps: string;
 	duration: string;
@@ -24,6 +25,7 @@ const NERD: Icons = {
 	thinking: "\u{F09D1}", // nf-md-brain
 	git: "\u{F418}", // nf-oct-git_branch
 	context: ["\u{F0873}", "\u{F0875}", "\u{F029A}", "\u{F0874}"], // nf-md-gauge_empty/low/mid/full
+	pool: "✦",
 	cache: "\u{F0E7}", // nf-fa-bolt
 	tps: "\u{F04C5}", // nf-md-speedometer
 	duration: "\u{F0150}", // nf-md-clock_outline
@@ -33,6 +35,7 @@ const EMOJI: Icons = {
 	thinking: "🧠",
 	git: "🌿",
 	context: ["▁", "▃", "▅", "█"],
+	pool: "✨",
 	cache: "⚡",
 	tps: "🚀",
 	duration: "⏱",
@@ -42,6 +45,7 @@ const NONE: Icons = {
 	thinking: "",
 	git: "",
 	context: ["", "", "", ""],
+	pool: "",
 	cache: "",
 	tps: "",
 	duration: "",

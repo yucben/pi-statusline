@@ -6,6 +6,7 @@ export type SegmentId =
 	| "git"
 	| "diff"
 	| "context"
+	| "geminiPool"
 	| "cache"
 	| "tps"
 	| "duration"
@@ -38,8 +39,14 @@ export interface Part {
 export interface Segment {
 	id: SegmentId;
 	parts: Part[];
-	/** Optional segments are dropped first when the line does not fit. */
+	/** Optional facts are hidden before shortening identity labels. */
 	optional: boolean;
+	/** Shorter representation used only when the full line does not fit. */
+	compactParts?: Part[];
+	/** Higher priority survives longer; ties drop from the end. */
+	priority?: number;
+	/** Flexible identity label: minimum columns before hiding the segment. */
+	minWidth?: number;
 	/** False for quiet facts that read better as plain colored text than as a block. */
 	chip?: boolean;
 }

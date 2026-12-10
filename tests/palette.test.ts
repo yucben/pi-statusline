@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { defaultSeparator, paintChip, paintColor, resolveStyle } from "../src/palette.ts";
+import { defaultSeparator, paintChip, paintColor, resolveStyle, themeToken } from "../src/palette.ts";
 import type { Part } from "../src/types.ts";
 
 const part = (text: string, role: Part["role"] = "accent", bold = false): Part => ({ text, role, bold });
+
+test("every role maps to a token Pi themes actually define", () => {
+	const tokens = new Set(["accent", "text", "muted", "dim", "success", "error", "warning"]);
+	for (const role of ["accent", "path", "vcs", "speed", "text", "muted", "dim", "success", "error", "warning"] as const) {
+		assert.ok(tokens.has(themeToken(role)), `${role} maps outside the theme palette`);
+	}
+});
 
 test("chips pick a light or dark palette from the appearance", () => {
 	const dark = resolveStyle("chips", "dark", "truecolor");
@@ -18,7 +25,7 @@ test("chips pick a light or dark palette from the appearance", () => {
 	// Every role needs a background and a foreground with visible separation.
 	for (const role of Object.keys(dark.chips) as Array<keyof typeof dark.chips>) {
 		const { bg, fg } = dark.chips[role];
-		const lum = (rgb: readonly number[]) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+		const lum = (rgb: readonly [number, number, number]) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 		assert.ok(Math.abs(lum(bg) - lum(fg)) > 40, `${role} chip is too flat`);
 	}
 });

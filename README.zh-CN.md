@@ -15,14 +15,10 @@
 ## 安装
 
 ```sh
-pi install npm:@hariketsu/pi-statusline
+pi install git:github.com/yucben/pi-statusline
 ```
 
-新开会话或 `/reload` 生效。想跟踪仓库而不是发布版：
-
-```sh
-pi install git:github.com/Hariketsu/pi-statusline
-```
+新开会话或 `/reload` 生效。这个 fork 在 [Hariketsu/pi-statusline](https://github.com/Hariketsu/pi-statusline) 基础上增加了 Gemini Ultra 用量跟踪与窄屏自适应。整合取舍见 [与 agy-statusline 的对比](docs/agy-comparison.md)。
 
 `/statusline` 切回 pi 原生 footer；`/statusline debug` 打印每段的原始数值，用来排查「某段怎么不见了」。
 
@@ -33,11 +29,14 @@ pi install git:github.com/Hariketsu/pi-statusline
 | **模型与思考等级** | `chat-model · 󰧑 max` |
 | **你在哪** | 目录、分支、对上流的 `↑2 ↓1`、工作区 `+12 −3` |
 | **还剩多少空间** | `󰡳 15%/1M`；仪表图标在 20/50/85% 换字形，颜色在 70/90% 升级 |
+| **Gemini Ultra 用量** | `✦ 3.29M` 本机月度用量，带实时限流与登录失效提醒；`/statusline pool` 看明细 |
 | **出字速度** | `󰓅 42.4t/s`，最近一轮的实测值 |
 | **待了多久** | `󰅐 1h2m` |
 | **其它扩展的状态** | 原样接在行尾（它们的 `ctx.ui.setStatus()`） |
 
 没有数据的段直接不出现，不会显示 `--` 之类的占位；prompt 缓存平时沉默，只有命中率掉到 50% 以下才提醒。
+
+窄终端会隐藏次要细节并缩短分支、模型名称，保住上下文与额度读数；拉宽终端后恢复完整显示。
 
 颜色跟着终端走：按终端上报的明暗自动选 Gruvbox Light / Dark。
 
@@ -65,7 +64,7 @@ pi install git:github.com/Hariketsu/pi-statusline
 
 ## 隐私
 
-只读 pi 的会话状态，并向 `git` 询问行数。没有网络请求、没有遥测、不写你配置之外的文件。
+只读 Pi 的会话状态，并向 `git` 询问行数。Gemini Ultra 跟踪只把脱敏告警状态和令牌指纹写入权限为 `0600` 的 `~/.pi/agent/gemini-pool-state.json`，凭据保持只读。扩展没有网络请求，也不发送遥测。本机账本具体统计什么，见 [额度数据范围](docs/configuration.md#google-ai-ultra-data)。
 
 ## 文档
 
