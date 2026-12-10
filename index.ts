@@ -12,6 +12,11 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 import { type StatuslineConfig, loadConfig } from "./src/config.ts";
 import { ContextCache } from "./src/context.ts";
+import {
+	GeminiPoolTracker,
+	fmtPoolTokens,
+	formatGeminiPoolDetail,
+} from "./src/gemini-pool.ts";
 import { DiffStats } from "./src/git.ts";
 import { iconsFor } from "./src/icons.ts";
 import { paintChip, paintColor, resolveStyle } from "./src/palette.ts";
@@ -44,6 +49,8 @@ export interface WidthTools {
 export interface StatuslineOptions {
 	/** Injected width helpers, for tests; the real host loads pi-tui. */
 	width?: WidthTools;
+	/** Injected Gemini Ultra pool tracker, for tests; defaults to Pi's agent directory. */
+	geminiPool?: GeminiPoolTracker;
 }
 
 /** Streaming redraws are cheap but not free; 4 per second is plenty. */
@@ -66,6 +73,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	const config: StatuslineConfig = loadConfig(pi);
 	const icons = iconsFor(config.icons);
 	const diff = new DiffStats(config.gitTtlMs);
+	const geminiPool = options.geminiPool ?? new GeminiPoolTracker({ config: config.geminiPool });
 	const contextCache = new ContextCache();
 	const usageCache = new SessionUsageCache();
 	const tps = new TpsMeter();
@@ -92,11 +100,21 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		});
 	}
 
+	/** Gemini pool session ledger is scanned asynchronously off the render hot path. */
+	function refreshGeminiPool(): void {
+		if (config.geminiPool.visibility === "off") return;
+		void geminiPool.refresh().then((changed) => {
+			if (changed) redraw?.();
+		});
+	}
+
 	function paint(parts: Part[], chip: boolean, theme: ThemeLike, style: ReturnType<typeof resolveStyle>): string {
+		const first = parts[0];
+		if (!first) return "";
 		if (style.kind === "chips") {
-			return chip ? paintChip(parts, style.chips[parts[0].role]) : paintColor(parts, style.colors[parts[0].role]);
+			return chip ? paintChip(parts, style.chips[first.role]) : paintColor(parts, style.colors[first.role]);
 		}
-		if (style.kind === "text") return paintColor(parts, style.colors[parts[0].role]);
+		if (style.kind === "text") return paintColor(parts, style.colors[first.role]);
 		return parts
 			.map((part) => {
 				const text = theme.fg(part.role, part.text);
@@ -124,8 +142,10 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		const context = contextCache.get(current);
 		const usage = usageCache.get(current);
 		const style = resolveStyle(config.style, theme.appearance ?? "dark", theme.getColorMode?.() ?? "truecolor");
+		const nowMs = Date.now();
 		const input: SegmentInput = {
 			cwd: current.cwd,
+			providerId: current.model?.provider,
 			modelId: current.model?.id,
 			thinkingLevel: current.thinkingLevel,
 			branch,
@@ -138,10 +158,12 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 			behind: stats.behind,
 			contextPercent: context?.percent ?? null,
 			contextWindow: context?.contextWindow ?? current.model?.contextWindow ?? null,
+			geminiPool: config.geminiPool.visibility === "off" ? null : geminiPool.snapshot(nowMs),
 			cacheHitRate: usage.cacheHitRate,
 			tokensPerSecond: tps.get().tps,
 			tpsEstimated: tps.estimated,
-			durationMs: startMs === null ? null : Date.now() - startMs,
+			durationMs: startMs === null ? null : nowMs - startMs,
+			nowMs,
 			statuses: footerData.getExtensionStatuses(),
 		};
 
@@ -151,6 +173,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 			showStatuses: config.showStatuses,
 			icons,
 			contextBar: config.contextBar,
+			geminiPoolVisibility: config.geminiPool.visibility,
 		});
 
 		return renderSegments(segments, {
@@ -172,6 +195,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 			stopTicker();
 			ticker = setInterval(() => {
 				if (diff.isStale()) refreshGit();
+				if (geminiPool.isStale()) refreshGeminiPool();
 				tui.requestRender();
 			}, config.tickMs);
 			// Never keep a host (or a test runner) alive just for the clock.
@@ -200,6 +224,13 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		await ensureWidth();
 		install(current);
 		refreshGit();
+		refreshGeminiPool();
+	});
+
+	pi.on("after_provider_response", (event, current) => {
+		if (geminiPool.recordResponse(current.model?.provider, event.status, event.headers)) {
+			redraw?.();
+		}
 	});
 
 	// Throughput comes from the stream itself: the window between the first and
@@ -222,20 +253,28 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		if (message?.role !== "assistant") return;
 		const output = message.usage?.output;
 		tps.finish(typeof output === "number" ? output : null);
+		if (geminiPool.recordAssistantMessage(message)) {
+			refreshGeminiPool();
+		}
 		redraw?.();
 	});
 
 	// The working tree and token totals change with every turn; the elapsed-time
 	// segment is refreshed by the ticker, which is why these only nudge a render.
-	for (const event of ["turn_end", "agent_settled"] as const) {
-		pi.on(event, () => {
-			refreshGit();
-			redraw?.();
-		});
-	}
-	for (const event of ["model_select", "thinking_level_select"] as const) {
-		pi.on(event, () => redraw?.());
-	}
+	const onTurnOrSettle = () => {
+		refreshGit();
+		refreshGeminiPool();
+		redraw?.();
+	};
+	pi.on("turn_end", onTurnOrSettle);
+	pi.on("agent_settled", onTurnOrSettle);
+
+	const onSelectionChange = () => {
+		if (geminiPool.isStale()) refreshGeminiPool();
+		redraw?.();
+	};
+	pi.on("model_select", onSelectionChange);
+	pi.on("thinking_level_select", onSelectionChange);
 
 	/** `/statusline debug`: the raw numbers behind the footer, for when something looks off. */
 	function debugText(current: ExtensionContext): string {
@@ -243,13 +282,16 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		const usage = usageCache.get(current);
 		const context = contextCache.get(current);
 		const stats = diff.get(current.cwd);
+		const pool = geminiPool.snapshot();
 		const tpsText = reading.tps === null ? "none" : `${reading.tps.toFixed(1)}t/s`;
+		const poolState = pool.exhausted ? "exhausted" : pool.authError ? "auth-error" : pool.burstRetryUntil ? "burst-429" : "ok";
 		const parts = [
 			`style=${config.style}`,
 			`icons=${config.icons}`,
 			`tps=${tpsText} (${reading.source ?? "none"}, deltas=${reading.deltas})`,
 			`cache=${usage.cacheHitRate === null ? "none" : `${Math.round(usage.cacheHitRate)}%`}`,
 			`context=${context?.percent ?? "?"}%/${context?.contextWindow ?? "?"}`,
+			`geminiPool=${fmtPoolTokens(pool.month.totalTokens)}(${pool.month.turns}t,${poolState})`,
 			`git=${stats.repo ? `${stats.insertions}+/${stats.deletions}-` : "none"}`,
 			`statuses=${footerStatuses().size}`,
 		];
@@ -259,10 +301,16 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	let footerStatuses: () => ReadonlyMap<string, string> = () => new Map();
 
 	pi.registerCommand("statusline", {
-		description: "Toggle the status line footer, or show its raw numbers with 'debug'",
+		description: "Toggle the status line footer, or inspect details with 'pool' / 'debug'",
 		handler: async (args, current) => {
-			if (args.trim() === "debug") {
+			const cmd = args.trim();
+			if (cmd === "debug") {
 				current.ui.notify(debugText(current as ExtensionContext), "info");
+				return;
+			}
+			if (cmd === "pool") {
+				await geminiPool.refresh();
+				current.ui.notify(formatGeminiPoolDetail(geminiPool.snapshot()), "info");
 				return;
 			}
 			enabled = !enabled;

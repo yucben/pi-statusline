@@ -1,12 +1,18 @@
 /** Builds the status line's segments from session state. Pure: no pi imports. */
 
 import { basename, fmtDuration, fmtPercent, shortModel } from "./format.ts";
+import {
+	type GeminiPoolSnapshot,
+	type GeminiPoolVisibility,
+	resolvePoolDisplay,
+} from "./gemini-pool.ts";
 import { contextGauge, type Icons, iconsFor } from "./icons.ts";
 import { fmtTps } from "./tps.ts";
 import type { Part, Role, Segment, SegmentId } from "./types.ts";
 
 export interface SegmentInput {
 	cwd: string;
+	providerId?: string;
 	modelId: string | undefined;
 	thinkingLevel: string | undefined;
 	/** Branch from pi's footer data; null outside a repository. */
@@ -19,12 +25,16 @@ export interface SegmentInput {
 	behind: number;
 	contextPercent: number | null;
 	contextWindow: number | null;
+	/** Google AI Ultra shared monthly quota pool snapshot. */
+	geminiPool?: GeminiPoolSnapshot | null;
 	/** Share of the prompt served from cache on the latest turn, 0-100. */
 	cacheHitRate: number | null;
 	tokensPerSecond: number | null;
 	/** True when the rate had to be taken over the whole message window. */
 	tpsEstimated?: boolean;
 	durationMs: number | null;
+	/** Reference clock for countdown formatting (defaults to Date.now()). */
+	nowMs?: number;
 	/** Statuses other extensions publish with ctx.ui.setStatus(). */
 	statuses: ReadonlyMap<string, string>;
 }
@@ -36,6 +46,7 @@ export interface SegmentOptions {
 	icons?: Icons;
 	/** Draw context usage as a ten-cell bar before the numbers. */
 	contextBar?: boolean;
+	geminiPoolVisibility?: GeminiPoolVisibility;
 }
 
 const DEFAULT_ORDER: SegmentId[] = [
@@ -45,6 +56,7 @@ const DEFAULT_ORDER: SegmentId[] = [
 	"git",
 	"diff",
 	"context",
+	"geminiPool",
 	"cache",
 	"tps",
 	"duration",
@@ -100,6 +112,17 @@ export function buildSegments(input: SegmentInput, options: SegmentOptions = {})
 				const numbers = `${fmtPercent(percent)}/${fmtTokensShort(input.contextWindow)}`;
 				const text = options.contextBar ? `${contextBarCells(percent)} ${numbers}` : numbers;
 				push("context", withIcon(contextGauge(icons, percent), { text, role }));
+				break;
+			}
+			case "geminiPool": {
+				if (!input.geminiPool) break;
+				const display = resolvePoolDisplay(input.geminiPool, {
+					provider: input.providerId,
+					visibility: options.geminiPoolVisibility ?? "auto",
+					nowMs: input.nowMs,
+				});
+				if (!display) break;
+				push("geminiPool", withIcon(icons.pool, { text: display.text, role: display.role }), false, true);
 				break;
 			}
 			case "cache": {

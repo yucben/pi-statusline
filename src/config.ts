@@ -9,6 +9,11 @@
  * Unknown keys and wrong types are ignored rather than failing the extension.
  */
 
+import {
+	DEFAULT_GEMINI_POOL_CONFIG,
+	type GeminiPoolConfig,
+	type GeminiPoolVisibility,
+} from "./gemini-pool.ts";
 import type { IconSet } from "./icons.ts";
 import { type Style, defaultSeparator } from "./palette.ts";
 import type { SegmentId } from "./types.ts";
@@ -27,6 +32,8 @@ export interface StatuslineConfig {
 	tickMs: number;
 	/** How long a git snapshot stays fresh. */
 	gitTtlMs: number;
+	/** Google AI Ultra shared quota pool display settings. */
+	geminiPool: GeminiPoolConfig;
 }
 
 export const KNOWN_SEGMENTS: SegmentId[] = [
@@ -36,6 +43,7 @@ export const KNOWN_SEGMENTS: SegmentId[] = [
 	"git",
 	"diff",
 	"context",
+	"geminiPool",
 	"cache",
 	"tps",
 	"duration",
@@ -45,20 +53,27 @@ export const KNOWN_SEGMENTS: SegmentId[] = [
 export const DEFAULTS: StatuslineConfig = {
 	enabled: true,
 	segments: [...KNOWN_SEGMENTS],
-	separator: " · ",
+	separator: " ",
 	modelNames: {},
 	showStatuses: true,
 	icons: "nerd",
-	style: "text",
+	style: "chips",
 	contextBar: false,
 	tickMs: 1000,
 	gitTtlMs: 5000,
+	geminiPool: { ...DEFAULT_GEMINI_POOL_CONFIG },
 };
 
 export function loadConfig(pi: { getSettings?: () => unknown }): StatuslineConfig {
 	const settings = safeCall(pi);
 	const raw = settings?.statusline;
-	if (!raw || typeof raw !== "object") return { ...DEFAULTS, separator: defaultSeparator(DEFAULTS.style) };
+	if (!raw || typeof raw !== "object") {
+		return {
+			...DEFAULTS,
+			separator: defaultSeparator(DEFAULTS.style),
+			geminiPool: { ...DEFAULT_GEMINI_POOL_CONFIG },
+		};
+	}
 	const value = raw as Record<string, unknown>;
 
 	const style = parseStyle(value.style);
@@ -73,6 +88,7 @@ export function loadConfig(pi: { getSettings?: () => unknown }): StatuslineConfi
 		contextBar: typeof value.contextBar === "boolean" ? value.contextBar : DEFAULTS.contextBar,
 		tickMs: clampMs(value.tickMs, DEFAULTS.tickMs, 250, 10_000),
 		gitTtlMs: clampMs(value.gitTtlMs, DEFAULTS.gitTtlMs, 500, 60_000),
+		geminiPool: parseGeminiPool(value.geminiPool),
 	};
 }
 
@@ -116,4 +132,19 @@ function parseStyle(value: unknown): Style {
 function clampMs(value: unknown, fallback: number, min: number, max: number): number {
 	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
 	return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function parseGeminiPool(value: unknown): GeminiPoolConfig {
+	if (!value || typeof value !== "object") return { ...DEFAULT_GEMINI_POOL_CONFIG };
+	const raw = value as Record<string, unknown>;
+	const visibility: GeminiPoolVisibility =
+		raw.visibility === "always" || raw.visibility === "off" || raw.visibility === "auto"
+			? raw.visibility
+			: DEFAULT_GEMINI_POOL_CONFIG.visibility;
+	const monthlyBudgetTokens =
+		typeof raw.monthlyBudgetTokens === "number" && Number.isFinite(raw.monthlyBudgetTokens) && raw.monthlyBudgetTokens > 0
+			? Math.round(raw.monthlyBudgetTokens)
+			: null;
+	const refreshTtlMs = clampMs(raw.refreshTtlMs, DEFAULT_GEMINI_POOL_CONFIG.refreshTtlMs, 2_000, 300_000);
+	return { visibility, monthlyBudgetTokens, refreshTtlMs };
 }

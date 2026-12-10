@@ -7,9 +7,13 @@
  */
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import piStatusline, { type WidthTools } from "../index.ts";
+import { GeminiPoolTracker } from "../src/gemini-pool.ts";
 
 /** Strips the fake theme's `<role>…` markers, which are not display width. */
 const strip = (text: string): string => text.replace(/\x1b\[[0-9;]*m/g, "").replace(/<\/?[a-z]+>/g, "");
@@ -57,7 +61,7 @@ function fakeHost(settings: Record<string, unknown> = {}, mode = "tui") {
 		mode,
 		hasUI: mode === "tui" || mode === "rpc",
 		cwd: "/tmp/pi-statusline-test",
-		model: { id: "provider/chat-model", contextWindow: 1_000_000 },
+		model: { provider: "openai", id: "provider/chat-model", contextWindow: 1_000_000 },
 		thinkingLevel: "max",
 		getContextUsage: () => ({ tokens: 230_000, contextWindow: 1_000_000, percent: 23 }),
 		sessionManager: {
@@ -113,7 +117,7 @@ test("session_start replaces the footer with a rendered line", async (t) => {
 	piStatusline(host.pi as never, { width });
 
 	const component = await host.mount(t);
-	const line = component.render(120)[0];
+	const line = component.render(120)[0] ?? "";
 
 	assert.match(line, /<accent>chat-model/, "model name, in the accent role");
 	assert.match(line, /<path>pi-statusline-test/, "directory basename");
@@ -125,7 +129,7 @@ test("session_start replaces the footer with a rendered line", async (t) => {
 test("the last few segments stay quiet and share one grey", async (t) => {
 	const host = fakeHost();
 	piStatusline(host.pi as never, { width });
-	const line = (await host.mount(t)).render(160)[0];
+	const line = (await host.mount(t)).render(160)[0] ?? "";
 
 	// Duration and other extensions' statuses are plain dim text, no blocks.
 	assert.match(plain(line), /1h/, "elapsed time");
@@ -138,7 +142,7 @@ test("streaming events turn into a throughput segment", async (t) => {
 	piStatusline(host.pi as never, { width });
 	const component = await host.mount(t);
 
-	assert.doesNotMatch(component.render(160)[0], /t\/s/, "no rate before a turn finishes");
+	assert.doesNotMatch(component.render(160)[0] ?? "", /t\/s/, "no rate before a turn finishes");
 
 	await host.emit("message_start", { message: { role: "assistant" } });
 	await host.emit("message_update", {});
@@ -146,7 +150,7 @@ test("streaming events turn into a throughput segment", async (t) => {
 	await host.emit("message_update", {});
 	await host.emit("message_end", { message: { role: "assistant", usage: { output: 60 } } });
 
-	assert.match(component.render(160)[0], /\d+t\/s/, "a measured rate after the turn");
+	assert.match(component.render(160)[0] ?? "", /\d+t\/s/, "a measured rate after the turn");
 });
 
 test("a turn without stream updates is marked as an estimate", async (t) => {
@@ -158,22 +162,63 @@ test("a turn without stream updates is marked as an estimate", async (t) => {
 	await new Promise((resolve) => setTimeout(resolve, 15));
 	await host.emit("message_end", { message: { role: "assistant", usage: { output: 30 } } });
 
-	assert.match(component.render(160)[0], /~[\d.]+t\/s/);
+	assert.match(component.render(160)[0] ?? "", /~[\d.]+t\/s/);
 });
 
 test("/statusline debug reports the counters behind the line", async (t) => {
+	const dir = mkdtempSync(path.join(os.tmpdir(), "pi-sl-ext-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const host = fakeHost();
-	piStatusline(host.pi as never, { width });
+	piStatusline(host.pi as never, { width, geminiPool: new GeminiPoolTracker({ agentDir: dir }) });
 	await host.mount(t);
 
 	await host.commands.get("statusline")?.handler("debug", host.ctx);
 
 	const report = host.notifications.at(-1) ?? "";
-	assert.match(report, /style=text/);
+	assert.match(report, /style=chips/);
 	assert.match(report, /icons=nerd/);
 	assert.match(report, /tps=none/);
 	assert.match(report, /context=23%\/1000000/);
+	assert.match(report, /geminiPool=0\(0t,ok\)/);
 	assert.match(report, /statuses=1/);
+});
+
+test("geminiPool tracks google-ai-ultra turns, 429 alerts, and provider switches", async (t) => {
+	const dir = mkdtempSync(path.join(os.tmpdir(), "pi-sl-pool-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const host = fakeHost();
+	host.ctx.model = { provider: "google-ai-ultra", id: "gemini-4-neon", contextWindow: 1_048_576 };
+	const tracker = new GeminiPoolTracker({ agentDir: dir });
+	piStatusline(host.pi as never, { width, geminiPool: tracker });
+	const component = await host.mount(t);
+
+	// Normal google-ai-ultra turn updates pool immediately.
+	await host.emit("message_end", {
+		message: {
+			role: "assistant",
+			provider: "google-ai-ultra",
+			model: "gemini-4-neon",
+			usage: { input: 500_000, output: 20_000, cacheRead: 530_000, totalTokens: 1_050_000 },
+		},
+	});
+	assert.match(plain(component.render(120)[0] ?? ""), /✦ 1\.05M/);
+
+	// Switching to magpie hides normal Gemini pool in auto mode.
+	host.ctx.model = { provider: "magpie", id: "group/plan-first-2", contextWindow: 200_000 };
+	assert.doesNotMatch(plain(component.render(120)[0] ?? ""), /✦/);
+
+	// Monthly exhaustion on google-ai-ultra stays visible even after switching to magpie.
+	host.ctx.model = { provider: "google-ai-ultra", id: "gemini-4-neon", contextWindow: 1_048_576 };
+	await host.emit("after_provider_response", { status: 429, headers: { "retry-after": "273600" } });
+	assert.match(component.render(120)[0] ?? "", /<error>✦<error> <error>0% 3d4h/);
+
+	host.ctx.model = { provider: "magpie", id: "group/plan-first-2", contextWindow: 200_000 };
+	assert.match(plain(component.render(120)[0] ?? ""), /✦ 0% 3d4h/);
+
+	// /statusline pool prints full breakdown.
+	await host.commands.get("statusline")?.handler("pool", host.ctx);
+	const detail = host.notifications.at(-1) ?? "";
+	assert.match(detail, /EXHAUSTED/);
 });
 
 test("/statusline toggles back to pi's footer and returns", async (t) => {
@@ -202,7 +247,7 @@ test("settings drive segments, icons and separator", async (t) => {
 		statusline: { segments: ["dir", "model"], separator: " | ", icons: "none" },
 	});
 	piStatusline(host.pi as never, { width });
-	const line = (await host.mount(t)).render(120)[0];
+	const line = (await host.mount(t)).render(120)[0] ?? "";
 
 	assert.match(line, /^<path>pi-statusline-test<dim> \| <accent>chat-model$/);
 });

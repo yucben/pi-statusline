@@ -18,7 +18,7 @@ test("chips pick a light or dark palette from the appearance", () => {
 	// Every role needs a background and a foreground with visible separation.
 	for (const role of Object.keys(dark.chips) as Array<keyof typeof dark.chips>) {
 		const { bg, fg } = dark.chips[role];
-		const lum = (rgb: readonly number[]) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+		const lum = (rgb: readonly [number, number, number]) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 		assert.ok(Math.abs(lum(bg) - lum(fg)) > 40, `${role} chip is too flat`);
 	}
 });

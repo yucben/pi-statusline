@@ -23,7 +23,7 @@ export function groupRuns(parts: Part[]): Part[][] {
 	for (const part of parts) {
 		if (!part.text) continue;
 		const current = runs.at(-1);
-		if (current && current[0].role === part.role) current.push(part);
+		if (current?.[0]?.role === part.role) current.push(part);
 		else runs.push([part]);
 	}
 	return runs;
@@ -53,7 +53,7 @@ export function renderSegments(segments: Segment[], options: RenderOptions): str
 
 function findLastOptional(segments: Segment[]): number {
 	for (let i = segments.length - 1; i >= 0; i--) {
-		if (segments[i].optional) return i;
+		if (segments[i]?.optional) return i;
 	}
 	return -1;
 }

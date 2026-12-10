@@ -8,15 +8,20 @@ after changing them.
 {
   "statusline": {
     "enabled": true,
-    "segments": ["model", "thinking", "dir", "git", "diff", "context", "cache", "tps", "duration", "statuses"],
-    "separator": " · ",
+    "segments": ["model", "thinking", "dir", "git", "diff", "context", "geminiPool", "cache", "tps", "duration", "statuses"],
+    "separator": " ",
     "modelNames": {},
     "showStatuses": true,
     "icons": "nerd",
-    "style": "text",
+    "style": "chips",
     "contextBar": false,
     "tickMs": 1000,
-    "gitTtlMs": 5000
+    "gitTtlMs": 5000,
+    "geminiPool": {
+      "visibility": "auto",
+      "monthlyBudgetTokens": null,
+      "refreshTtlMs": 15000
+    }
   }
 }
 ```
@@ -29,10 +34,13 @@ after changing them.
 | `modelNames` | `{}` | Display names for models, keyed by full id or its last path segment |
 | `showStatuses` | `true` | Append the statuses other extensions publish |
 | `icons` | `"nerd"` | `"nerd"`, `"emoji"` or `"none"` |
-| `style` | `"text"` | `"text"`, `"chips"` or `"theme"`; see [Colors](#colors) |
+| `style` | `"chips"` | `"chips"`, `"text"` or `"theme"`; see [Colors](#colors) |
 | `contextBar` | `false` | Draw context usage as a ten-cell bar before the numbers |
 | `tickMs` | `1000` | How often the elapsed-time segment redraws |
 | `gitTtlMs` | `5000` | How long a git snapshot stays fresh before a background refresh |
+| `geminiPool.visibility` | `"auto"` | `"auto"` (show on `google-ai-ultra` or active 429/401), `"always"`, or `"off"` |
+| `geminiPool.monthlyBudgetTokens` | `null` | Optional personal monthly reference cap (prefixed with `~`, never an official Google quota) |
+| `geminiPool.refreshTtlMs` | `15000` | How long a background session-ledger scan stays fresh |
 
 Unknown keys and wrong types are ignored, never fatal.
 
@@ -46,6 +54,7 @@ Unknown keys and wrong types are ignored, never fatal.
 | `git` | Branch, ahead/behind | ` main ↑2 ↓1` | Branch from pi's footer data, counts from `git status`; hidden outside a repository |
 | `diff` | Line counts | `+12 −3` | `git diff HEAD --shortstat`; hidden on a clean tree |
 | `context` | Context usage | `󰡳 15%/1M` | Gauge glyph steps at 20/50/85%, color at 70/90% |
+| `geminiPool` | Google AI Ultra shared monthly pool | `✦ 1.05M` | Local Pi ledger across the 4 shared Ultra models + live 429/401 status |
 | `cache` | Prompt cache hit rate | ` 38%` | Only appears below 50% |
 | `tps` | Throughput of the last turn | `󰓅 42.4t/s` | Hidden until a turn has been measured; `~` marks an estimate |
 | `duration` | Time since the session started | `󰅐 1h2m` | Redraws every `tickMs` |
@@ -92,8 +101,8 @@ Rename a model without touching the rest:
 
 | Value | Look |
 |---|---|
-| `text` (default) | Gruvbox Light or Dark foreground colors, no backgrounds |
-| `chips` | The same palette painted as background blocks |
+| `chips` (default) | Gruvbox Light or Dark palette painted as background blocks |
+| `text` | The same palette as foreground colors, no backgrounds |
 | `theme` | pi's own semantic tokens: adapts to any theme, lower chroma |
 
 The palette is chosen from the appearance the terminal reports, and only used when the
@@ -109,4 +118,5 @@ on a light terminal, where the same hues are used. Quiet facts share one faint g
 | Command | Effect |
 |---|---|
 | `/statusline` | Toggle between the custom footer and pi's built-in one |
-| `/statusline debug` | Print the raw numbers behind the footer: style, tps counters, cache rate, context, git state, status count |
+| `/statusline pool` | Show Google AI Ultra shared-pool monthly/daily breakdown, per-model totals, 429 status, and OAuth estimate |
+| `/statusline debug` | Print the raw numbers behind the footer: style, tps counters, cache rate, context, geminiPool, git state, status count |

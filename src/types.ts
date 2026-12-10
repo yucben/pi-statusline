@@ -6,6 +6,7 @@ export type SegmentId =
 	| "git"
 	| "diff"
 	| "context"
+	| "geminiPool"
 	| "cache"
 	| "tps"
 	| "duration"

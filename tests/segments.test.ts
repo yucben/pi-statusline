@@ -75,7 +75,7 @@ test("an icon shares its value's role so both paint as one block", () => {
 	assert.ok(context);
 	assert.equal(new Set(context.parts.map((part) => part.role)).size, 1);
 	assert.equal(groupRuns(context.parts).length, 1);
-	assert.ok(context.parts[0].text.startsWith("\u{F0873}") || context.parts[0].text.startsWith("\u{F0875}"));
+	assert.ok((context.parts[0]?.text ?? "").startsWith("\u{F0873}") || (context.parts[0]?.text ?? "").startsWith("\u{F0875}"));
 });
 
 test("ahead and behind join the branch when the upstream differs", () => {
