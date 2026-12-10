@@ -236,6 +236,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	pi.on("message_end", (event) => {
 		const message = event.message as { role?: string; usage?: { output?: number } } | undefined;
 		if (message?.role !== "assistant") return;
+		contextCache.reset();
 		const output = message.usage?.output;
 		tps.finish(typeof output === "number" ? output : null);
 		redraw?.();
@@ -249,9 +250,22 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 			redraw?.();
 		});
 	}
-	for (const event of ["model_select", "thinking_level_select"] as const) {
-		pi.on(event, () => redraw?.());
-	}
+	const onSelectionChange = (_event: unknown, current: ExtensionContext) => {
+		ctx = current;
+		contextCache.reset();
+		redraw?.();
+	};
+	pi.on("model_select", onSelectionChange);
+	pi.on("thinking_level_select", onSelectionChange);
+
+	const onContextChange = (_event: unknown, current: ExtensionContext) => {
+		ctx = current;
+		contextCache.reset();
+		usageCache.reset();
+		redraw?.();
+	};
+	pi.on("session_compact", onContextChange);
+	pi.on("session_tree", onContextChange);
 
 	/** `/statusline debug`: the raw numbers behind the footer, for when something looks off. */
 	function debugText(current: ExtensionContext): string {

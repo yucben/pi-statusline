@@ -54,7 +54,9 @@ segments.ts ──▶ Segment[] (id, parts, optional, chip) ──▶ render.ts 
 **Context** comes from `ctx.getContextUsage()`: `{ tokens, contextWindow, percent }`. The
 gauge glyph changes at 20%, 50% and 85%; the color at 70% and 90%. After a compaction the
 value is `null` until the next response, so the segment disappears rather than showing a
-stale number.
+stale number. Model selection, assistant completion, compaction and tree navigation
+invalidate the cache immediately so routed models and window switches do not display
+stale percentages.
 
 **Cache hit rate** is `cacheRead / (input + cacheRead + cacheWrite)` of the latest assistant
 message — the same definition pi's built-in footer uses, so the numbers agree. It is a
@@ -85,7 +87,7 @@ instead of restarting at each launch.
 
 | Cache | Key | Why |
 |---|---|---|
-| `ContextCache` | session leaf id + 1s TTL | `getContextUsage()` walks the branch; the footer renders on every frame |
+| `ContextCache` | session leaf id + provider/model/window + 1s TTL; lifecycle invalidation | `getContextUsage()` walks the branch; the footer renders on every frame |
 | `SessionUsageCache` | session leaf id | reading the branch copies every entry; needed for the cache rate |
 | `DiffStats` | cwd + `gitTtlMs` | one `git` process per TTL at most, single-flight, result notifies the renderer only when it changed |
 

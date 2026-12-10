@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import piStatusline, { type WidthTools } from "../index.ts";
+import type { ContextUsage } from "../src/context.ts";
 
 /** Strips the fake theme's `<role>…` markers, which are not display width. */
 const strip = (text: string): string => text.replace(/\x1b\[[0-9;]*m/g, "").replace(/<\/?[a-z]+>/g, "");
@@ -57,9 +58,9 @@ function fakeHost(settings: Record<string, unknown> = {}, mode = "tui") {
 		mode,
 		hasUI: mode === "tui" || mode === "rpc",
 		cwd: "/tmp/pi-statusline-test",
-		model: { id: "provider/chat-model", contextWindow: 1_000_000 },
+		model: { provider: "openai", id: "provider/chat-model", contextWindow: 1_000_000 },
 		thinkingLevel: "max",
-		getContextUsage: () => ({ tokens: 230_000, contextWindow: 1_000_000, percent: 23 }),
+		getContextUsage: (): ContextUsage => ({ tokens: 230_000, contextWindow: 1_000_000, percent: 23 }),
 		sessionManager: {
 			getSessionId: () => "session-1",
 			getEntries: () => [{ type: "message", timestamp: new Date(Date.now() - 3_600_000).toISOString() }],
@@ -174,6 +175,31 @@ test("/statusline debug reports the counters behind the line", async (t) => {
 	assert.match(report, /tps=none/);
 	assert.match(report, /context=23%\/1000000/);
 	assert.match(report, /statuses=1/);
+});
+
+test("model selection, compaction and tree navigation immediately refresh context", async (t) => {
+	const host = fakeHost();
+	piStatusline(host.pi as never, { width });
+	const component = await host.mount(t);
+	assert.match(plain(component.render(120)[0] ?? ""), /23%\/1M/);
+
+	host.ctx.model = { provider: "other", id: "small-model", contextWindow: 200_000 };
+	host.ctx.getContextUsage = () => ({ tokens: 150_000, contextWindow: 200_000, percent: 75 });
+	await host.emit("model_select");
+	assert.match(plain(component.render(120)[0] ?? ""), /75%\/200k/);
+
+	host.ctx.getContextUsage = () => ({ tokens: null, contextWindow: 200_000, percent: null });
+	await host.emit("session_compact");
+	assert.doesNotMatch(plain(component.render(120)[0] ?? ""), /%\/200k/);
+
+	host.ctx.getContextUsage = () => ({ tokens: 20_000, contextWindow: 200_000, percent: 10 });
+	await host.emit("session_tree");
+	assert.match(plain(component.render(120)[0] ?? ""), /10%\/200k/);
+
+	// A virtual model can route to a different physical window without model_select.
+	host.ctx.getContextUsage = () => ({ tokens: 40_000, contextWindow: 400_000, percent: 10 });
+	await host.emit("message_end", { message: { role: "assistant", usage: { output: 10 } } });
+	assert.match(plain(component.render(120)[0] ?? ""), /10%\/400k/);
 });
 
 test("/statusline toggles back to pi's footer and returns", async (t) => {
