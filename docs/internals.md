@@ -34,16 +34,19 @@ other extensions' statuses are not accessible anywhere else.
 ## Rendering
 
 ```
-segments.ts ──▶ Segment[] (id, parts, optional, chip) ──▶ render.ts ──▶ one line
+segments.ts ──▶ Segment[] (parts, compactParts, priority, minWidth) ──▶ render.ts ──▶ one line
                  parts: { text, role, bold? }
 ```
 
 - `segments.ts` is pure: given a snapshot of state it returns what to show. No pi imports,
   so it is directly testable.
-- `render.ts` groups adjacent parts that share a role into runs, paints each run, drops
-  optional segments from the end while the line is too wide, and only then truncates.
-  Width and painting are injected (`visibleWidth`, `truncateToWidth` from pi-tui, plus the
-  paint function), which keeps the module free of pi dependencies.
+- `render.ts` groups adjacent parts that share a role into runs and measures the painted
+  widths. On overflow it applies compact representations, hides secondary optional segments
+  by priority (keeping at least one), shortens flexible labels (`git`, `model`), and at
+  extreme widths drops remaining lower-priority segments while returning freed columns to
+  shortened labels. Sorting operates on a separate list so configured order and caller
+  segments stay untouched. Width and painting are injected (`visibleWidth`, `truncateToWidth`
+  from pi-tui, plus the paint function), which keeps the module free of pi dependencies.
 - `palette.ts` maps roles to colors and decides between theme tokens and the fixed
   palettes.
 - Width helpers are imported lazily and can be injected (`StatuslineOptions.width`), so the

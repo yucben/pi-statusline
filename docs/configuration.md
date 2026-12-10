@@ -52,8 +52,14 @@ Unknown keys and wrong types are ignored, never fatal.
 | `duration` | Time since the session started | `󰅐 1h2m` | Redraws every `tickMs` |
 | `statuses` | Other extensions' statuses | `2 jobs` | From `ctx.ui.setStatus()` |
 
-Marked optional segments — `git`, `diff`, `tps`, `duration`, `statuses` — are dropped first
-when the line does not fit the terminal width.
+When the line exceeds the terminal width, the renderer adapts in four stages:
+
+1. Hide ahead/behind counts and the optional context bar while keeping the branch and numbers.
+2. Hide secondary segments (`statuses`, `duration`, `tps`, `diff`, `thinking`, `dir`) in that order, always keeping at least one segment.
+3. Shorten branch and model labels with an ellipsis so `context` stays visible.
+4. At extreme widths, remove remaining lower-priority segments and return freed space to shortened labels.
+
+Widening the terminal restores the full line.
 
 ## Examples
 

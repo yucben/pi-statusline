@@ -18,14 +18,14 @@ Keep syntax that strip-types supports: no parameter properties, no enums, no dec
 |---|---|
 | `index.ts` | Extension entry: footer component, event wiring, `/statusline` |
 | `src/segments.ts` | Pure segment builder: what to show, as colored parts |
-| `src/render.ts` | Width-aware joining: group runs, drop optional segments, truncate |
+| `src/render.ts` | Width-aware joining: group runs, compact, prioritize, shorten, truncate |
 | `src/palette.ts` | Role → color, theme-token fallback, chip vs text painting |
 | `src/format.ts` | Tokens, duration, percentage, model-name formatting |
 | `src/icons.ts` | Nerd Font / emoji / plain glyph sets |
 | `src/tps.ts` | Throughput meter over the message stream |
 | `src/usage.ts` | Session token totals and cache hit rate |
 | `src/git.ts` | Cached `git diff HEAD --shortstat` reads |
-| `src/context.ts` | `getContextUsage()` cache keyed by session leaf |
+| `src/context.ts` | `getContextUsage()` cache keyed by leaf and model/window |
 | `src/config.ts` | Reads the `statusline` settings namespace |
 
 `tests/extension.test.ts` drives the real entry point through a fake host: it installs the
