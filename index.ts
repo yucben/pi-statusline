@@ -22,7 +22,7 @@ import { iconsFor } from "./src/icons.ts";
 import { paintChip, paintColor, resolveStyle, themeToken } from "./src/palette.ts";
 import { renderSegments } from "./src/render.ts";
 import { type SegmentInput, buildSegments } from "./src/segments.ts";
-import { TpsMeter } from "./src/tps.ts";
+import { TpsMeter, classifyStreamDelta } from "./src/tps.ts";
 import type { Part } from "./src/types.ts";
 import { SessionUsageCache, sessionStartMs } from "./src/usage.ts";
 
@@ -248,15 +248,18 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		}
 	});
 
-	// Throughput comes from the stream itself: the window between the first and
-	// the last delta of an assistant message, divided into its output tokens.
+	// Throughput comes from content-bearing stream deltas (`*_delta` only):
+	// lifecycle markers (`*_start`/`*_end`) are ignored, and silent server-side
+	// reasoning or sub-300ms bursts fall back to an estimated turn window (`~`).
 	pi.on("message_start", (event) => {
 		const message = event.message as { role?: string } | undefined;
 		if (message?.role === "assistant") tps.start();
 	});
 
-	pi.on("message_update", () => {
-		tps.delta();
+	pi.on("message_update", (event) => {
+		const delta = classifyStreamDelta((event as { assistantMessageEvent?: unknown } | undefined)?.assistantMessageEvent);
+		if (!delta) return;
+		tps.delta(Date.now(), delta);
 		const now = Date.now();
 		if (now - lastTpsRedraw < TPS_REDRAW_MS) return;
 		lastTpsRedraw = now;
@@ -264,11 +267,22 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	});
 
 	pi.on("message_end", (event) => {
-		const message = event.message as { role?: string; usage?: { output?: number } } | undefined;
+		const message = event.message as {
+			role?: string;
+			stopReason?: string;
+			durationMs?: number;
+			usage?: { output?: number; reasoning?: number };
+		} | undefined;
 		if (message?.role !== "assistant") return;
 		contextCache.reset();
 		const output = message.usage?.output;
-		tps.finish(typeof output === "number" ? output : null);
+		const failedEmpty = (message.stopReason === "error" || message.stopReason === "aborted") && !(typeof output === "number" && output > 0);
+		if (!failedEmpty) {
+			tps.finish(typeof output === "number" ? output : null, Date.now(), {
+				reasoningTokens: typeof message.usage?.reasoning === "number" ? message.usage.reasoning : null,
+				durationMs: typeof message.durationMs === "number" ? message.durationMs : null,
+			});
+		}
 		if (geminiPool.recordAssistantMessage(message)) {
 			refreshGeminiPool();
 		}
