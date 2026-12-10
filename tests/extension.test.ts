@@ -116,7 +116,7 @@ test("session_start replaces the footer with a rendered line", async (t) => {
 	const line = component.render(120)[0];
 
 	assert.match(line, /<accent>chat-model/, "model name, in the accent role");
-	assert.match(line, /<path>pi-statusline-test/, "directory basename");
+	assert.match(line, /<success>pi-statusline-test/, "directory basename, in the theme success token");
 	assert.match(line, /23%\/1M/);
 	assert.match(plain(line), / main /, "branch from the footer data, on the first frame");
 	assert.match(plain(line), /max/, "thinking level");
@@ -197,6 +197,70 @@ test("print mode never installs a footer", async (t) => {
 	assert.equal(host.footers.length, 0);
 });
 
+test("settings are read after pi binds its runtime, before installing the footer", async (t) => {
+	const host = fakeHost({
+		statusline: { segments: ["model"], icons: "none", modelNames: { "provider/chat-model": "Configured model" } },
+	});
+	const getSettings = host.pi.getSettings;
+	host.pi.getSettings = () => {
+		throw new Error("Extension runtime not initialized");
+	};
+	piStatusline(host.pi as never, { width });
+	host.pi.getSettings = getSettings;
+	const line = plain((await host.mount(t)).render(120)[0] ?? "");
+	assert.equal(line, "Configured model");
+});
+
+test("a disabled setting is honored and manual /statusline off survives repeated session_start", async (t) => {
+	const disabled = fakeHost({ statusline: { enabled: false } });
+	const getSettings = disabled.pi.getSettings;
+	disabled.pi.getSettings = () => {
+		throw new Error("Extension runtime not initialized");
+	};
+	piStatusline(disabled.pi as never, { width });
+	disabled.pi.getSettings = getSettings;
+	await disabled.emit("session_start");
+	assert.equal(disabled.footers.length, 0);
+
+	const host = fakeHost();
+	piStatusline(host.pi as never, { width });
+	await host.mount(t);
+	await host.commands.get("statusline")?.handler("", host.ctx);
+	const countAfterOff = host.footers.length;
+	assert.equal(host.footers.at(-1), undefined);
+	await host.emit("session_start");
+	assert.equal(host.footers.length, countAfterOff);
+});
+
+test("theme style and non-truecolor terminals only ask for real theme tokens", async (t) => {
+	const tokens = new Set(["accent", "text", "muted", "dim", "success", "error", "warning"]);
+	for (const settings of [{ statusline: { style: "theme" } }, { statusline: { style: "chips" } }]) {
+		const host = fakeHost(settings);
+		const strict = {
+			fg: (token: string, text: string) => {
+				assert.ok(tokens.has(token), `theme has no token ${token}`);
+				return `<${token}>${text}`;
+			},
+			bold: (text: string) => `*${text}*`,
+			appearance: "dark",
+			getColorMode: () => (settings.statusline.style === "chips" ? "256" : "truecolor"),
+		};
+		const factories: unknown[] = [];
+		host.ctx.ui.setFooter = (factory: unknown) => factories.push(factory);
+		piStatusline(host.pi as never, { width });
+		await host.emit("session_start");
+		const component = (
+			factories.at(-1) as (tui: unknown, theme: unknown, data: unknown) => { render(w: number): string[]; dispose?(): void }
+		)(
+			{ requestRender() {} },
+			strict,
+			{ getGitBranch: () => "main", getExtensionStatuses: () => new Map(), onBranchChange: () => () => {} },
+		);
+		t.after(() => component.dispose?.());
+		assert.match(plain(component.render(120)[0] ?? ""), /chat-model/);
+	}
+});
+
 test("settings drive segments, icons and separator", async (t) => {
 	const host = fakeHost({
 		statusline: { segments: ["dir", "model"], separator: " | ", icons: "none" },
@@ -204,5 +268,5 @@ test("settings drive segments, icons and separator", async (t) => {
 	piStatusline(host.pi as never, { width });
 	const line = (await host.mount(t)).render(120)[0];
 
-	assert.match(line, /^<path>pi-statusline-test<dim> \| <accent>chat-model$/);
+	assert.match(line, /^<success>pi-statusline-test<dim> \| <accent>chat-model$/);
 });

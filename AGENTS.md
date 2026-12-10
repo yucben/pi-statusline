@@ -27,7 +27,7 @@ installed. `index.ts` wires pi to the pure modules in `src/`.
   repository-ness from the branch pi already knows.
 - `select()`, `confirm()` and `input()` report program status `blocked` while open; `custom()`
   reports it only when asked. Use `custom()` for pickers that only inspect state.
-- Settings are read at load, not per render; say so where they are documented.
+- Settings are read once at `session_start` (after pi binds `getSettings()`), not per render; say so where they are documented.
 
 ## Icons and colors
 

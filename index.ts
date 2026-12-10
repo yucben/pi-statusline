@@ -10,11 +10,11 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { type StatuslineConfig, loadConfig } from "./src/config.ts";
+import { DEFAULTS, type StatuslineConfig, loadConfig } from "./src/config.ts";
 import { ContextCache } from "./src/context.ts";
 import { DiffStats } from "./src/git.ts";
 import { iconsFor } from "./src/icons.ts";
-import { paintChip, paintColor, resolveStyle } from "./src/palette.ts";
+import { paintChip, paintColor, resolveStyle, themeToken } from "./src/palette.ts";
 import { renderSegments } from "./src/render.ts";
 import { type SegmentInput, buildSegments } from "./src/segments.ts";
 import { TpsMeter } from "./src/tps.ts";
@@ -63,9 +63,13 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		return width;
 	}
 
-	const config: StatuslineConfig = loadConfig(pi);
-	const icons = iconsFor(config.icons);
-	const diff = new DiffStats(config.gitTtlMs);
+	// Pi binds getSettings() after calling extension factories. Resolve user settings
+	// once at the first session_start so repeated session_start events keep manual
+	// /statusline toggles while /reload still creates a fresh factory instance.
+	let configLoaded = false;
+	let config: StatuslineConfig = DEFAULTS;
+	let icons = iconsFor(config.icons);
+	let diff = new DiffStats(config.gitTtlMs);
 	const contextCache = new ContextCache();
 	const usageCache = new SessionUsageCache();
 	const tps = new TpsMeter();
@@ -77,6 +81,15 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	let sessionKey: string | null = null;
 	let startMs: number | null = null;
 	let lastTpsRedraw = 0;
+
+	function ensureConfig(): void {
+		if (configLoaded) return;
+		configLoaded = true;
+		config = loadConfig(pi);
+		icons = iconsFor(config.icons);
+		diff = new DiffStats(config.gitTtlMs);
+		enabled = config.enabled;
+	}
 
 	function stopTicker(): void {
 		if (ticker) clearInterval(ticker);
@@ -93,13 +106,15 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	}
 
 	function paint(parts: Part[], chip: boolean, theme: ThemeLike, style: ReturnType<typeof resolveStyle>): string {
+		const first = parts[0];
+		if (!first) return "";
 		if (style.kind === "chips") {
-			return chip ? paintChip(parts, style.chips[parts[0].role]) : paintColor(parts, style.colors[parts[0].role]);
+			return chip ? paintChip(parts, style.chips[first.role]) : paintColor(parts, style.colors[first.role]);
 		}
-		if (style.kind === "text") return paintColor(parts, style.colors[parts[0].role]);
+		if (style.kind === "text") return paintColor(parts, style.colors[first.role]);
 		return parts
 			.map((part) => {
-				const text = theme.fg(part.role, part.text);
+				const text = theme.fg(themeToken(part.role), part.text);
 				return part.bold ? theme.bold(text) : text;
 			})
 			.join("");
@@ -197,6 +212,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	}
 
 	pi.on("session_start", async (_event, current) => {
+		ensureConfig();
 		await ensureWidth();
 		install(current);
 		refreshGit();

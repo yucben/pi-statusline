@@ -7,7 +7,8 @@ requested.
 
 ## Hooking into pi
 
-The extension replaces pi's footer once per session:
+At `session_start`, the extension reads effective settings once (after pi binds
+`getSettings()`) and replaces pi's footer:
 
 ```ts
 ctx.ui.setFooter((tui, theme, footerData) => ({

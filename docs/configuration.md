@@ -2,7 +2,8 @@
 
 Everything is optional. Settings live under the `statusline` key in
 `~/.pi/agent/settings.json`, next to the rest of your pi configuration. Run `/reload`
-after changing them.
+after changing them. Settings are read once at `session_start` (after pi binds
+`getSettings()`), not per render.
 
 ```json
 {
@@ -98,7 +99,9 @@ Rename a model without touching the rest:
 
 The palette is chosen from the appearance the terminal reports, and only used when the
 terminal reports truecolor support — otherwise the extension falls back to pi's theme
-tokens rather than emitting escapes the terminal cannot show.
+tokens rather than emitting escapes the terminal cannot show. Themes define interface
+tokens only, so identity roles map to the nearest one: directory → `success`,
+branch → `accent`, throughput → `warning`.
 
 The light and dark identity colors are the same values (`#458588` model, `#689D6A`
 directory, `#B16286` branch), because they were sampled from the original Claude Code bar
