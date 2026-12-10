@@ -357,10 +357,10 @@ test("resolvePoolDisplay covers normal, budget, 429 burst, exhaustion, 401, OAut
 	);
 });
 
-test("config defaults to chips style and parses geminiPool overrides safely", () => {
+test("config defaults to text style and parses geminiPool overrides safely", () => {
 	const defaults = loadConfig({});
-	assert.equal(defaults.style, "chips");
-	assert.equal(defaults.separator, " ");
+	assert.equal(defaults.style, "text");
+	assert.equal(defaults.separator, " · ");
 	assert.equal(defaults.geminiPool.visibility, "auto");
 	assert.equal(defaults.geminiPool.monthlyBudgetTokens, null);
 	assert.ok(defaults.segments.includes("geminiPool"));
@@ -368,12 +368,13 @@ test("config defaults to chips style and parses geminiPool overrides safely", ()
 	const custom = loadConfig({
 		getSettings: () => ({
 			statusline: {
-				style: "text",
+				style: "chips",
 				geminiPool: { visibility: "always", monthlyBudgetTokens: 25_000_000, refreshTtlMs: 500 },
 			},
 		}),
 	});
-	assert.equal(custom.style, "text");
+	assert.equal(custom.style, "chips");
+	assert.equal(custom.separator, " ");
 	assert.equal(custom.geminiPool.visibility, "always");
 	assert.equal(custom.geminiPool.monthlyBudgetTokens, 25_000_000);
 	assert.equal(custom.geminiPool.refreshTtlMs, 2_000); // clamped

@@ -176,7 +176,7 @@ test("/statusline debug reports the counters behind the line", async (t) => {
 	await host.commands.get("statusline")?.handler("debug", host.ctx);
 
 	const report = host.notifications.at(-1) ?? "";
-	assert.match(report, /style=chips/);
+	assert.match(report, /style=text/);
 	assert.match(report, /icons=nerd/);
 	assert.match(report, /tps=none/);
 	assert.match(report, /context=23%\/1000000/);

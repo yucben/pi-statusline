@@ -10,11 +10,11 @@ Pi has initialized its runtime; it does not reread settings on every frame.
   "statusline": {
     "enabled": true,
     "segments": ["model", "thinking", "dir", "git", "diff", "context", "geminiPool", "cache", "tps", "duration", "statuses"],
-    "separator": " ",
+    "separator": " · ",
     "modelNames": {},
     "showStatuses": true,
     "icons": "nerd",
-    "style": "chips",
+    "style": "text",
     "contextBar": false,
     "tickMs": 1000,
     "gitTtlMs": 5000,
@@ -35,7 +35,7 @@ Pi has initialized its runtime; it does not reread settings on every frame.
 | `modelNames` | `{}` | Display names for models, keyed by full id or its last path segment |
 | `showStatuses` | `true` | Append the statuses other extensions publish |
 | `icons` | `"nerd"` | `"nerd"`, `"emoji"` or `"none"` |
-| `style` | `"chips"` | `"chips"`, `"text"` or `"theme"`; see [Colors](#colors) |
+| `style` | `"text"` | `"text"`, `"chips"` or `"theme"`; see [Colors](#colors) |
 | `contextBar` | `false` | Draw context usage as a ten-cell bar before the numbers |
 | `tickMs` | `1000` | How often the elapsed-time segment redraws |
 | `gitTtlMs` | `5000` | How long a git snapshot stays fresh before a background refresh |
@@ -121,8 +121,8 @@ Rename a model without touching the rest:
 
 | Value | Look |
 |---|---|
-| `chips` (default) | Gruvbox Light or Dark palette painted as background blocks |
-| `text` | The same palette as foreground colors, no backgrounds |
+| `text` (default) | Gruvbox Light or Dark palette as foreground colors, no backgrounds |
+| `chips` | The same palette painted as background blocks |
 | `theme` | pi's own semantic tokens: adapts to any theme, lower chroma |
 
 The palette is chosen from the appearance the terminal reports, and only used when the

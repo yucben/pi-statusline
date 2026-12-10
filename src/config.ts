@@ -53,11 +53,11 @@ export const KNOWN_SEGMENTS: SegmentId[] = [
 export const DEFAULTS: StatuslineConfig = {
 	enabled: true,
 	segments: [...KNOWN_SEGMENTS],
-	separator: " ",
+	separator: " · ",
 	modelNames: {},
 	showStatuses: true,
 	icons: "nerd",
-	style: "chips",
+	style: "text",
 	contextBar: false,
 	tickMs: 1000,
 	gitTtlMs: 5000,
