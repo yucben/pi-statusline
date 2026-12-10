@@ -134,20 +134,38 @@ test("the last few segments stay quiet and share one grey", async (t) => {
 	assert.doesNotMatch(line, /<accent>1h|<path>1h|<vcs>1h/);
 });
 
-test("streaming events turn into a throughput segment", async (t) => {
+test("streaming events ignore lifecycle markers and avoid burst spikes", async (t) => {
 	const host = fakeHost();
 	piStatusline(host.pi as never, { width });
 	const component = await host.mount(t);
 
-	assert.doesNotMatch(component.render(160)[0], /t\/s/, "no rate before a turn finishes");
+	assert.doesNotMatch(component.render(160)[0] ?? "", /t\/s/, "no rate before a turn finishes");
 
 	await host.emit("message_start", { message: { role: "assistant" } });
-	await host.emit("message_update", {});
-	await new Promise((resolve) => setTimeout(resolve, 15));
-	await host.emit("message_update", {});
-	await host.emit("message_end", { message: { role: "assistant", usage: { output: 60 } } });
+	await host.emit("message_update", { assistantMessageEvent: { type: "thinking_start" } });
+	await host.emit("message_update", { assistantMessageEvent: { type: "thinking_delta", delta: "summary" } });
+	await host.emit("message_update", { assistantMessageEvent: { type: "text_start" } });
+	await host.emit("message_update", { assistantMessageEvent: { type: "text_delta", delta: "ok" } });
+	assert.doesNotMatch(plain(component.render(160)[0] ?? ""), /t\/s/, "short burst must not flash a live spike");
+	await host.emit("message_update", { assistantMessageEvent: { type: "thinking_end" } });
+	await host.emit("message_update", { assistantMessageEvent: { type: "text_end" } });
+	await host.emit("message_end", {
+		message: {
+			role: "assistant",
+			stopReason: "stop",
+			durationMs: 9709,
+			usage: { output: 67, reasoning: 60 },
+		},
+	});
+	const line = plain(component.render(160)[0] ?? "");
+	assert.match(line, /~6\.9t\/s/, `expected honest ~6.9t/s estimate, got: ${line}`);
 
-	assert.match(component.render(160)[0], /\d+t\/s/, "a measured rate after the turn");
+	// An error turn with zero output leaves the previous reading untouched.
+	await host.emit("message_start", { message: { role: "assistant" } });
+	await host.emit("message_end", {
+		message: { role: "assistant", stopReason: "error", durationMs: 50, usage: { output: 0 } },
+	});
+	assert.match(plain(component.render(160)[0] ?? ""), /~6\.9t\/s/);
 });
 
 test("a turn without stream updates is marked as an estimate", async (t) => {

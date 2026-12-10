@@ -65,15 +65,18 @@ stale percentages.
 message — the same definition pi's built-in footer uses, so the numbers agree. It is a
 per-turn figure: it describes the prompt that was just sent, not the session.
 
-**Throughput** is measured over the generation itself: `message_start` opens a window, the
-first and last `message_update` deltas bound it, and `message_end` supplies the provider's
-own `usage.output` as the token count. Generation ends at the last delta, not when
-`message_end` fires — the gap between them is stream teardown, not model time.
+**Throughput** is measured over content-bearing stream deltas (`text_delta`,
+`thinking_delta`, `toolcall_delta`): `message_start` opens a turn, the first and last
+content deltas bound the decode window, and `message_end` supplies the provider's own
+`usage.output` (with `usage.reasoning` and `durationMs`). Lifecycle markers (`*_start`,
+`*_end`) are ignored, and stream teardown after the last delta is excluded.
 
-When a host delivers no stream updates at all, the whole `message_start → message_end`
-window has to stand in. That window includes time to first token, so it reads low; the
-footer marks such a figure with a leading `~` instead of passing it off as measured.
-Stream-driven redraws are throttled to four per second; the finish always triggers one.
+Live mid-stream readings wait until at least 500ms and 3 content deltas have arrived so
+initial burst packets never flash inflated rates. On completion, three cases fall back to
+a turn-level window marked with a leading `~`: no deltas arrived, the content-delta burst
+lasted under 300ms (too short to isolate decode time), or significant server-side reasoning
+(`≥ 20%` of `usage.output`) occurred silently before streaming began. Stream-driven redraws
+are throttled to four per second; the finish always triggers one.
 
 **Line counts** come from `git diff HEAD --shortstat`: staged and unstaged changes against
 `HEAD`, each line counted once, untracked files excluded. **Ahead/behind** come from the
