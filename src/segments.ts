@@ -63,7 +63,7 @@ const DEFAULT_ORDER: SegmentId[] = [
 	"statuses",
 ];
 
-/** Hide quiet details first; reserve room for context and pool alerts. */
+/** Once details are compacted, hide quiet facts first so context and pool readings survive. */
 const PRIORITY: Record<SegmentId, number> = {
 	statuses: 0, duration: 10, tps: 20, diff: 30, thinking: 40, dir: 50,
 	git: 60, cache: 70, model: 80, context: 90, geminiPool: 100,

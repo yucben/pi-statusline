@@ -71,11 +71,23 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	}
 
 	// Pi binds getSettings() after calling extension factories. Resolve user settings
-	// in session_start, before any footer or background refresh is installed.
+	// once at the first session_start so session switches keep live pool state and
+	// manual /statusline toggles while /reload still creates a fresh factory instance.
+	let configLoaded = false;
 	let config: StatuslineConfig = DEFAULTS;
 	let icons = iconsFor(config.icons);
 	let diff = new DiffStats(config.gitTtlMs);
 	let geminiPool = options.geminiPool ?? new GeminiPoolTracker({ config: config.geminiPool });
+
+	function ensureConfig(): void {
+		if (configLoaded) return;
+		configLoaded = true;
+		config = loadConfig(pi);
+		icons = iconsFor(config.icons);
+		diff = new DiffStats(config.gitTtlMs);
+		geminiPool = options.geminiPool ?? new GeminiPoolTracker({ config: config.geminiPool });
+		enabled = config.enabled;
+	}
 	const contextCache = new ContextCache();
 	const usageCache = new SessionUsageCache();
 	const tps = new TpsMeter();
@@ -223,11 +235,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	}
 
 	pi.on("session_start", async (_event, current) => {
-		config = loadConfig(pi);
-		icons = iconsFor(config.icons);
-		diff = new DiffStats(config.gitTtlMs);
-		geminiPool = options.geminiPool ?? new GeminiPoolTracker({ config: config.geminiPool });
-		enabled = config.enabled;
+		ensureConfig();
 		await ensureWidth();
 		install(current);
 		refreshGit();

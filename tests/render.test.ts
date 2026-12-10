@@ -84,6 +84,13 @@ test("removing a branch returns spare columns to the shortened model label", () 
 	assert.equal(line.length, 45);
 });
 
+test("a line of only optional segments still keeps and truncates the last one", () => {
+	const dirOnly = buildSegments(input, { icons: iconsFor("none"), order: ["dir"] });
+	assert.equal(render(dirOnly, 10), "a-directo…");
+	const thinkingAndDir = buildSegments(input, { icons: iconsFor("none"), order: ["thinking", "dir"] });
+	assert.equal(render(thinkingAndDir, 5), "a-di…");
+});
+
 test("missing context and pool data do not reserve empty space", () => {
 	const segments = buildSegments({ ...input, contextPercent: null }, { icons: iconsFor("none") });
 	assert.doesNotMatch(render(segments, 60), /200k|0%|\|\s*\|/);

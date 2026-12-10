@@ -318,6 +318,47 @@ test("theme style and non-truecolor terminals only ask for real theme tokens", a
 	}
 });
 
+test("repeated session_start preserves live 429 alerts and manual /statusline off toggle", async (t) => {
+	const dir = mkdtempSync(path.join(os.tmpdir(), "pi-sl-restart-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = dir;
+	t.after(() => {
+		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+	});
+
+	const host = fakeHost();
+	host.ctx.model = { provider: "google-ai-ultra", id: "gemini-4-neon", contextWindow: 1_048_576 };
+	// Do not inject options.geminiPool so this exercises the real tracker lifecycle.
+	piStatusline(host.pi as never, { width });
+	const component = await host.mount(t);
+
+	// Trigger an in-memory burst 429 cooldown, then fire a second session_start.
+	await host.emit("after_provider_response", { status: 429, headers: {} });
+	assert.match(plain(component.render(120)[0] ?? ""), /✦ 429 \d+s/);
+
+	await host.emit("session_start");
+	const secondFactory = host.footers.at(-1) as ((tui: unknown, theme: unknown, data: unknown) => { render(w: number): string[]; dispose?(): void });
+	const secondComponent = secondFactory({ requestRender() {} }, theme, {
+		getGitBranch: () => "main",
+		getExtensionStatuses: () => new Map(),
+		onBranchChange: () => () => {},
+	});
+	t.after(() => secondComponent.dispose?.());
+	assert.match(plain(secondComponent.render(120)[0] ?? ""), /✦ 429 \d+s/, "burst 429 must survive session_start");
+
+	// Turn the footer off manually, then fire session_start again: it must stay off.
+	const footersBeforeOff = host.footers.length;
+	await host.commands.get("statusline")?.handler("", host.ctx);
+	assert.equal(host.footers.at(-1), undefined);
+	const countAfterOff = host.footers.length;
+	assert.ok(countAfterOff > footersBeforeOff);
+
+	await host.emit("session_start");
+	assert.equal(host.footers.length, countAfterOff, "session_start must not re-enable a manually toggled-off statusline");
+});
+
 test("settings drive segments, icons and separator", async (t) => {
 	const host = fakeHost({
 		statusline: { segments: ["dir", "model"], separator: " | ", icons: "none" },

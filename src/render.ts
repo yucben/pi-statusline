@@ -93,6 +93,7 @@ export function renderSegments(segments: Segment[], options: RenderOptions): str
 		if (size() <= width) return output();
 	}
 	for (const item of low) {
+		if (kept.length <= 1) break;
 		if (!item.segment.optional || item.segment.minWidth !== undefined) continue;
 		remove(item);
 		if (size() <= width) return output();
