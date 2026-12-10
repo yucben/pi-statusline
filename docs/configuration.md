@@ -2,7 +2,8 @@
 
 Everything is optional. Settings live under the `statusline` key in
 `~/.pi/agent/settings.json`, next to the rest of your pi configuration. Run `/reload`
-after changing them.
+after changing them. The extension reads the effective settings at `session_start`, after
+Pi has initialized its runtime; it does not reread settings on every frame.
 
 ```json
 {
@@ -60,8 +61,27 @@ Unknown keys and wrong types are ignored, never fatal.
 | `duration` | Time since the session started | `󰅐 1h2m` | Redraws every `tickMs` |
 | `statuses` | Other extensions' statuses | `2 jobs` | From `ctx.ui.setStatus()` |
 
-Marked optional segments — `git`, `diff`, `tps`, `duration`, `statuses` — are dropped first
-when the line does not fit the terminal width.
+The layout measures actual terminal columns, including ANSI styling, wide characters and
+emoji. A line that fits keeps all configured segments and their order. When space runs out:
+
+1. Hide ahead/behind detail and the optional context bar while keeping the branch and numbers.
+2. Hide statuses, duration, throughput, diff, thinking level and directory, in that order.
+3. Shorten branch and model labels with an ellipsis, keeping context and pool readings intact.
+4. At extreme widths, remove branch, cache warning, model and context before the pool reading.
+
+Widening the terminal restores the hidden details. Context percentages use Pi's reported
+model window; the 70/90% colors indicate window usage. Pi's automatic compaction threshold
+also depends on its `compaction.reserveTokens` settings.
+
+### Google AI Ultra data
+
+The pool segment combines this machine's Pi session ledger with observed 429/401 status.
+`✦ 3.29M` means locally recorded monthly token usage. A configured personal reference budget
+uses `~`; Google has not exposed an official remaining-balance meter for this integration.
+Activity from other authorized apps is outside the local ledger. agy-statusline's 5-hour
+and weekly snapshots describe a different quota source and are not imported into this pool.
+Use `/statusline pool` for the breakdown and [the design comparison](agy-comparison.md) for
+the integration decisions.
 
 ## Examples
 
@@ -107,7 +127,9 @@ Rename a model without touching the rest:
 
 The palette is chosen from the appearance the terminal reports, and only used when the
 terminal reports truecolor support — otherwise the extension falls back to pi's theme
-tokens rather than emitting escapes the terminal cannot show.
+tokens rather than emitting escapes the terminal cannot show. Themes define interface
+tokens only, so identity roles map to the nearest one: directory → `success`,
+branch → `accent`, throughput → `warning`.
 
 The light and dark identity colors are the same values (`#458588` model, `#689D6A`
 directory, `#B16286` branch), because they were sampled from the original Claude Code bar

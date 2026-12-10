@@ -14,6 +14,7 @@ import { test } from "node:test";
 
 import piStatusline, { type WidthTools } from "../index.ts";
 import { GeminiPoolTracker } from "../src/gemini-pool.ts";
+import type { ContextUsage } from "../src/context.ts";
 
 /** Strips the fake theme's `<role>…` markers, which are not display width. */
 const strip = (text: string): string => text.replace(/\x1b\[[0-9;]*m/g, "").replace(/<\/?[a-z]+>/g, "");
@@ -63,7 +64,7 @@ function fakeHost(settings: Record<string, unknown> = {}, mode = "tui") {
 		cwd: "/tmp/pi-statusline-test",
 		model: { provider: "openai", id: "provider/chat-model", contextWindow: 1_000_000 },
 		thinkingLevel: "max",
-		getContextUsage: () => ({ tokens: 230_000, contextWindow: 1_000_000, percent: 23 }),
+		getContextUsage: (): ContextUsage => ({ tokens: 230_000, contextWindow: 1_000_000, percent: 23 }),
 		sessionManager: {
 			getSessionId: () => "session-1",
 			getEntries: () => [{ type: "message", timestamp: new Date(Date.now() - 3_600_000).toISOString() }],
@@ -120,7 +121,7 @@ test("session_start replaces the footer with a rendered line", async (t) => {
 	const line = component.render(120)[0] ?? "";
 
 	assert.match(line, /<accent>chat-model/, "model name, in the accent role");
-	assert.match(line, /<path>pi-statusline-test/, "directory basename");
+	assert.match(line, /<success>pi-statusline-test/, "directory basename, in the theme success token");
 	assert.match(line, /23%\/1M/);
 	assert.match(plain(line), / main /, "branch from the footer data, on the first frame");
 	assert.match(plain(line), /max/, "thinking level");
@@ -221,6 +222,31 @@ test("geminiPool tracks google-ai-ultra turns, 429 alerts, and provider switches
 	assert.match(detail, /EXHAUSTED/);
 });
 
+test("model selection, compaction and tree navigation immediately refresh context", async (t) => {
+	const host = fakeHost({ statusline: { geminiPool: { visibility: "off" } } });
+	piStatusline(host.pi as never, { width });
+	const component = await host.mount(t);
+	assert.match(plain(component.render(120)[0] ?? ""), /23%\/1M/);
+
+	host.ctx.model = { provider: "other", id: "small-model", contextWindow: 200_000 };
+	host.ctx.getContextUsage = () => ({ tokens: 150_000, contextWindow: 200_000, percent: 75 });
+	await host.emit("model_select");
+	assert.match(plain(component.render(120)[0] ?? ""), /75%\/200k/);
+
+	host.ctx.getContextUsage = () => ({ tokens: null, contextWindow: 200_000, percent: null });
+	await host.emit("session_compact");
+	assert.doesNotMatch(plain(component.render(120)[0] ?? ""), /%\/200k/);
+
+	host.ctx.getContextUsage = () => ({ tokens: 20_000, contextWindow: 200_000, percent: 10 });
+	await host.emit("session_tree");
+	assert.match(plain(component.render(120)[0] ?? ""), /10%\/200k/);
+
+	// A virtual model can route to a different physical window without model_select.
+	host.ctx.getContextUsage = () => ({ tokens: 40_000, contextWindow: 400_000, percent: 10 });
+	await host.emit("message_end", { message: { role: "assistant", usage: { output: 10 } } });
+	assert.match(plain(component.render(120)[0] ?? ""), /10%\/400k/);
+});
+
 test("/statusline toggles back to pi's footer and returns", async (t) => {
 	const host = fakeHost();
 	piStatusline(host.pi as never, { width });
@@ -242,6 +268,56 @@ test("print mode never installs a footer", async (t) => {
 	assert.equal(host.footers.length, 0);
 });
 
+test("settings are read after Pi binds its runtime, before installing the footer", async (t) => {
+	const host = fakeHost({ statusline: { segments: ["model"], icons: "none", modelNames: { "provider/chat-model": "Configured model" } } });
+	const getSettings = host.pi.getSettings;
+	host.pi.getSettings = () => { throw new Error("Extension runtime not initialized"); };
+	piStatusline(host.pi as never, { width });
+	host.pi.getSettings = getSettings;
+	const line = plain((await host.mount(t)).render(120)[0] ?? "");
+	assert.equal(line, "Configured model");
+});
+
+test("a disabled setting is honored when the extension starts", async () => {
+	const host = fakeHost({ statusline: { enabled: false, geminiPool: { visibility: "off" } } });
+	const getSettings = host.pi.getSettings;
+	host.pi.getSettings = () => { throw new Error("Extension runtime not initialized"); };
+	piStatusline(host.pi as never, { width });
+	host.pi.getSettings = getSettings;
+	await host.emit("session_start");
+	assert.equal(host.footers.length, 0);
+});
+
+test("theme style and non-truecolor terminals only ask for real theme tokens", async (t) => {
+	const tokens = new Set(["accent", "text", "muted", "dim", "success", "error", "warning"]);
+	for (const settings of [
+		{ statusline: { style: "theme", geminiPool: { visibility: "off" } } },
+		{ statusline: { style: "chips", geminiPool: { visibility: "off" } } },
+	]) {
+		const host = fakeHost(settings);
+		const strict = {
+			fg: (token: string, text: string) => {
+				assert.ok(tokens.has(token), `theme has no token ${token}`);
+				return `<${token}>${text}`;
+			},
+			bold: (text: string) => `*${text}*`,
+			appearance: "dark",
+			// 256-color terminals must use theme tokens rather than emit truecolor escapes.
+			getColorMode: () => (settings.statusline.style === "chips" ? "256" : "truecolor"),
+		};
+		const factories: unknown[] = [];
+		host.ctx.ui.setFooter = (factory: unknown) => factories.push(factory);
+		piStatusline(host.pi as never, { width });
+		await host.emit("session_start");
+		const component = (factories.at(-1) as (tui: unknown, theme: unknown, data: unknown) => { render(w: number): string[] }) (
+			{ requestRender() {} }, strict,
+			{ getGitBranch: () => "main", getExtensionStatuses: () => new Map(), onBranchChange: () => () => {} },
+		);
+		t.after(() => (component as { dispose?(): void }).dispose?.());
+		assert.match(plain(component.render(120)[0] ?? ""), /chat-model/);
+	}
+});
+
 test("settings drive segments, icons and separator", async (t) => {
 	const host = fakeHost({
 		statusline: { segments: ["dir", "model"], separator: " | ", icons: "none" },
@@ -249,5 +325,5 @@ test("settings drive segments, icons and separator", async (t) => {
 	piStatusline(host.pi as never, { width });
 	const line = (await host.mount(t)).render(120)[0] ?? "";
 
-	assert.match(line, /^<path>pi-statusline-test<dim> \| <accent>chat-model$/);
+	assert.match(line, /^<success>pi-statusline-test<dim> \| <accent>chat-model$/);
 });

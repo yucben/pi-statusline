@@ -3,8 +3,16 @@
 No build step: pi loads `index.ts` directly and Node runs the TypeScript.
 
 ```sh
-node --test tests/*.test.ts     # 54 tests, no dependencies
+node --test tests/*.test.ts     # no dependencies
 ```
+
+Host-width replay uses the installed Pi TUI and is a local check, not a CI dependency:
+
+```sh
+PI_TUI_MODULE=/path/to/@earendil-works/pi-tui/dist/index.js node scripts/check-layout.mjs
+```
+
+Set `BASELINE_DIR` to a checkout of the previous revision to compare before/after losses.
 
 CI runs the same command on Node 22 and 24 (`.github/workflows/test.yml`). Node 22 is the floor
 declared in `engines`; type stripping is what lets it run the TypeScript without a build step.
@@ -18,14 +26,14 @@ Keep syntax that strip-types supports: no parameter properties, no enums, no dec
 |---|---|
 | `index.ts` | Extension entry: footer component, event wiring, `/statusline` |
 | `src/segments.ts` | Pure segment builder: what to show, as colored parts |
-| `src/render.ts` | Width-aware joining: group runs, drop optional segments, truncate |
+| `src/render.ts` | Width-aware joining: group runs, compact, prioritize, shorten, truncate |
 | `src/palette.ts` | Role → color, theme-token fallback, chip vs text painting |
 | `src/format.ts` | Tokens, duration, percentage, model-name formatting |
 | `src/icons.ts` | Nerd Font / emoji / plain glyph sets |
 | `src/tps.ts` | Throughput meter over the message stream |
 | `src/usage.ts` | Session token totals and cache hit rate |
 | `src/git.ts` | Cached `git diff HEAD --shortstat` reads |
-| `src/context.ts` | `getContextUsage()` cache keyed by session leaf |
+| `src/context.ts` | `getContextUsage()` cache keyed by leaf and model/window |
 | `src/config.ts` | Reads the `statusline` settings namespace |
 
 `tests/extension.test.ts` drives the real entry point through a fake host: it installs the
@@ -65,6 +73,8 @@ change, and keep the resulting file at 1260×112.
 
 ## Testing conventions
 
+- Layout tests use ASCII fixtures for policy and should stay independent of terminal font or
+  locale; wide-character and ANSI checks belong in `scripts/check-layout.mjs`.
 - Palette values are pinned by a test to the hexes sampled from the original Claude Code
   bar, so "make it prettier" cannot silently change the identity colors.
 - Icon tests assert each Nerd Font glyph is exactly one private-use code point. Five-digit

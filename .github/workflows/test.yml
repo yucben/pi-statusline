@@ -20,6 +20,7 @@ on:
       - "README.zh-CN.md"
       - "docs/configuration.md"
       - "docs/internals.md"
+      - "docs/agy-comparison.md"
   pull_request:
     paths:
       - "index.ts"
@@ -33,6 +34,7 @@ on:
       - "README.zh-CN.md"
       - "docs/configuration.md"
       - "docs/internals.md"
+      - "docs/agy-comparison.md"
 
 # Superseded runs on the same ref are pointless.
 concurrency:

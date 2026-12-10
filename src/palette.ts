@@ -123,3 +123,21 @@ export function defaultSeparator(style: Style): string {
 	return style === "chips" ? " " : " · ";
 }
 
+/** Pi themes only define interface tokens; identity roles map to the closest one. */
+const THEME_TOKENS: Record<Role, string> = {
+	accent: "accent",
+	path: "success",
+	vcs: "accent",
+	speed: "warning",
+	text: "text",
+	muted: "muted",
+	dim: "dim",
+	success: "success",
+	error: "error",
+	warning: "warning",
+};
+
+export function themeToken(role: Role): string {
+	return THEME_TOKENS[role] ?? "text";
+}
+

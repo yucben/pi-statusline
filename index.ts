@@ -10,7 +10,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { type StatuslineConfig, loadConfig } from "./src/config.ts";
+import { DEFAULTS, type StatuslineConfig, loadConfig } from "./src/config.ts";
 import { ContextCache } from "./src/context.ts";
 import {
 	GeminiPoolTracker,
@@ -19,7 +19,7 @@ import {
 } from "./src/gemini-pool.ts";
 import { DiffStats } from "./src/git.ts";
 import { iconsFor } from "./src/icons.ts";
-import { paintChip, paintColor, resolveStyle } from "./src/palette.ts";
+import { paintChip, paintColor, resolveStyle, themeToken } from "./src/palette.ts";
 import { renderSegments } from "./src/render.ts";
 import { type SegmentInput, buildSegments } from "./src/segments.ts";
 import { TpsMeter } from "./src/tps.ts";
@@ -70,10 +70,12 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		return width;
 	}
 
-	const config: StatuslineConfig = loadConfig(pi);
-	const icons = iconsFor(config.icons);
-	const diff = new DiffStats(config.gitTtlMs);
-	const geminiPool = options.geminiPool ?? new GeminiPoolTracker({ config: config.geminiPool });
+	// Pi binds getSettings() after calling extension factories. Resolve user settings
+	// in session_start, before any footer or background refresh is installed.
+	let config: StatuslineConfig = DEFAULTS;
+	let icons = iconsFor(config.icons);
+	let diff = new DiffStats(config.gitTtlMs);
+	let geminiPool = options.geminiPool ?? new GeminiPoolTracker({ config: config.geminiPool });
 	const contextCache = new ContextCache();
 	const usageCache = new SessionUsageCache();
 	const tps = new TpsMeter();
@@ -117,7 +119,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 		if (style.kind === "text") return paintColor(parts, style.colors[first.role]);
 		return parts
 			.map((part) => {
-				const text = theme.fg(part.role, part.text);
+				const text = theme.fg(themeToken(part.role), part.text);
 				return part.bold ? theme.bold(text) : text;
 			})
 			.join("");
@@ -221,6 +223,11 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	}
 
 	pi.on("session_start", async (_event, current) => {
+		config = loadConfig(pi);
+		icons = iconsFor(config.icons);
+		diff = new DiffStats(config.gitTtlMs);
+		geminiPool = options.geminiPool ?? new GeminiPoolTracker({ config: config.geminiPool });
+		enabled = config.enabled;
 		await ensureWidth();
 		install(current);
 		refreshGit();
@@ -251,6 +258,7 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	pi.on("message_end", (event) => {
 		const message = event.message as { role?: string; usage?: { output?: number } } | undefined;
 		if (message?.role !== "assistant") return;
+		contextCache.reset();
 		const output = message.usage?.output;
 		tps.finish(typeof output === "number" ? output : null);
 		if (geminiPool.recordAssistantMessage(message)) {
@@ -269,12 +277,23 @@ export default function piStatusline(pi: ExtensionAPI, options: StatuslineOption
 	pi.on("turn_end", onTurnOrSettle);
 	pi.on("agent_settled", onTurnOrSettle);
 
-	const onSelectionChange = () => {
+	const onSelectionChange = (_event: unknown, current: ExtensionContext) => {
+		ctx = current;
+		contextCache.reset();
 		if (geminiPool.isStale()) refreshGeminiPool();
 		redraw?.();
 	};
 	pi.on("model_select", onSelectionChange);
 	pi.on("thinking_level_select", onSelectionChange);
+
+	const onContextChange = (_event: unknown, current: ExtensionContext) => {
+		ctx = current;
+		contextCache.reset();
+		usageCache.reset();
+		redraw?.();
+	};
+	pi.on("session_compact", onContextChange);
+	pi.on("session_tree", onContextChange);
 
 	/** `/statusline debug`: the raw numbers behind the footer, for when something looks off. */
 	function debugText(current: ExtensionContext): string {

@@ -63,14 +63,24 @@ const DEFAULT_ORDER: SegmentId[] = [
 	"statuses",
 ];
 
+/** Hide quiet details first; reserve room for context and pool alerts. */
+const PRIORITY: Record<SegmentId, number> = {
+	statuses: 0, duration: 10, tps: 20, diff: 30, thinking: 40, dir: 50,
+	git: 60, cache: 70, model: 80, context: 90, geminiPool: 100,
+};
+
 export function buildSegments(input: SegmentInput, options: SegmentOptions = {}): Segment[] {
 	const order = options.order?.length ? options.order : DEFAULT_ORDER;
 	const icons = options.icons ?? iconsFor("nerd");
 	const segments: Segment[] = [];
 
-	const push = (id: SegmentId, parts: Part[], optional = false, chip = true) => {
+	const push = (id: SegmentId, parts: Part[], optional = false, chip = true, compactParts?: Part[]) => {
 		if (!parts.some((part) => part.text.trim().length > 0)) return;
-		segments.push({ id, parts: parts.filter((part) => part.text.length > 0), optional, chip });
+		segments.push({
+			id, parts: parts.filter((part) => part.text.length > 0), optional, chip, compactParts,
+			priority: PRIORITY[id],
+			minWidth: id === "model" ? 12 : id === "git" ? 10 : undefined,
+		});
 	};
 
 	for (const id of order) {
@@ -83,18 +93,18 @@ export function buildSegments(input: SegmentInput, options: SegmentOptions = {})
 			case "thinking": {
 				const level = input.thinkingLevel;
 				if (!level || level === "off") break;
-				push("thinking", withIcon(icons.thinking, { text: level, role: "dim" }), false, false);
+				push("thinking", withIcon(icons.thinking, { text: level, role: "dim" }), true, false);
 				break;
 			}
 			case "dir":
-				push("dir", [{ text: basename(input.cwd), role: "path" }]);
+				push("dir", [{ text: basename(input.cwd), role: "path" }], true);
 				break;
 			case "git": {
 				if (!input.branch || !input.repo) break;
 				const parts = withIcon(icons.git, { text: input.branch, role: "vcs" });
 				if (input.ahead > 0) parts.push({ text: ` ↑${input.ahead}`, role: "dim" });
 				if (input.behind > 0) parts.push({ text: ` ↓${input.behind}`, role: "dim" });
-				push("git", parts, true);
+				push("git", parts, true, true, withIcon(icons.git, { text: input.branch, role: "vcs" }));
 				break;
 			}
 			case "diff": {
@@ -111,7 +121,8 @@ export function buildSegments(input: SegmentInput, options: SegmentOptions = {})
 				const role = contextRole(percent);
 				const numbers = `${fmtPercent(percent)}/${fmtTokensShort(input.contextWindow)}`;
 				const text = options.contextBar ? `${contextBarCells(percent)} ${numbers}` : numbers;
-				push("context", withIcon(contextGauge(icons, percent), { text, role }));
+				push("context", withIcon(contextGauge(icons, percent), { text, role }), false, true,
+					options.contextBar ? withIcon(contextGauge(icons, percent), { text: numbers, role }) : undefined);
 				break;
 			}
 			case "geminiPool": {
